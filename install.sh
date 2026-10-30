@@ -224,8 +224,28 @@ install_ipdb() {
     [[ -f "$IPDB" ]] || die "IP 库不存在: $IPDB"
     cp "$IPDB" "$dst.new"
   fi
+  local fields
+  fields=$(xdb_fields "$dst.new")
+  [[ $fields == 0 ]] && { rm -f "$dst.new"; die "$IPDB 不是有效的 ip2region xdb 文件"; }
   mv -f "$dst.new" "$dst"
   info "IP 库已放到 $dst"
+  if [[ $fields != 6 ]]; then
+    warn "该 IP 库每条记录 $fields 个字段，面板需要 ip2region 标准版的 6 字段格式，按运营商提取网段会失败（见 README「IP 库」）"
+  fi
+}
+
+# 输出 xdb 第一条记录的字段数，无法解析时输出 0
+xdb_fields() {
+  local start len ptr region
+  start=$(od -An -tu4 -j8 -N4 "$1" 2>/dev/null | tr -d ' ')
+  [[ $start =~ ^[0-9]+$ ]] || { echo 0; return; }
+  len=$(od -An -tu2 -j$((start + 8)) -N2 "$1" 2>/dev/null | tr -d ' ')
+  ptr=$(od -An -tu4 -j$((start + 10)) -N4 "$1" 2>/dev/null | tr -d ' ')
+  [[ $len =~ ^[0-9]+$ && $ptr =~ ^[0-9]+$ && $len -gt 0 ]] || { echo 0; return; }
+  region=$(dd if="$1" bs=4096 iflag=skip_bytes,count_bytes skip="$ptr" count="$len" status=none 2>/dev/null)
+  [[ -n $region ]] || { echo 0; return; }
+  local bars=${region//[^|]/}
+  echo $(( ${#bars} + 1 ))
 }
 
 yaml_quote() { local s=${1//\'/\'\'}; printf "'%s'" "$s"; }

@@ -10,6 +10,8 @@ HAPanel 控制面板（SQLite 版）的安装脚本与预编译发布包。节�
 bash <(curl -fsSL https://raw.githubusercontent.com/kinako404/hapanel-deploy/main/install.sh)
 ```
 
+系统没有 curl 时先运行 `apt-get update && apt-get install -y curl`。
+
 按提示填写（直接回车使用默认值）。完成后会输出面板地址、用户名和密码。
 
 下一步：用浏览器打开面板 → 节点 → 添加节点 → 复制该节点的安装命令，到节点服务器上以 root 运行。
@@ -125,7 +127,7 @@ systemctl start hapanel-server
 「网段集合」可以按 国家 + 运营商 从 ip2region 的 IPv4 xdb 中提取网段。IP 库不随本项目分发，**默认不安装**，没有 IP 库时面板正常运行，网段集合只使用手填的网段（生成时会提示 IP 库不存在）。
 
 面板只支持 ip2region **标准版**格式的 xdb（每条记录 6 个字段：`国家|省份|城市|区县|运营商|ISO`）。
-github.com/lionsoul2014/ip2region 中免费的 `ip2region_v4.xdb` 是 5 个字段（`国家|省份|城市|运营商|ISO`），**不兼容**，用它生成会报错。
+github.com/lionsoul2014/ip2region 中免费的 `ip2region_v4.xdb` 是 5 个字段（`国家|省份|城市|运营商|ISO`），**不兼容**，用它生成会报错（`--ipdb` 检测到非 6 字段时会给出警告）。
 
 已有标准版 xdb 时：
 
