@@ -1,0 +1,9 @@
+{
+  "name": "电信",
+  "country": "中国",
+  "isp": "电信|ChinaNet Guangdong Province Network|ChinaNet Hunan Province Network|ChinaNet Zhejiang Province Network|ChinaNet Jiangsu Province Network|ChinaNet Jiangxi Province Network|ChinaNet Sichuan Province Network|ChinaNet Fujian Province Network|ChinaNet Hubei Province Network|ChinaNet Anhui Province Network|ChinaNet Chongqing Province Network|ChinaNet Shandong Province Network|ChinaNet Shaanxi Province Network|ChinaNet Hebei Province Network|ChinaNet Yunnan Province Network|ChinaNet Guangxi Province Network|ChinaNet Liaoning Province Network|ChinaNet Shanxi Province Network|ChinaNet Shanxi (SN) Province Network|ChinaNet Gansu Province Network|ChinaNet Xinjiang Province Network|Henan Telecom Corporation|ChinaNet Guizhou Province Network|Heilongjiang Telecom Corporation|Shandong Telecom Corporation|ChinaNet Ningxia Province Network|Jilin Telecom Corporation|ChinaNet Tianjin Province Network|ChinaNet Qinghai Province Network|ChinaNet Backbone Network|ChinaNet Neimenggu Province Network|ChinaNet Henan Province Network|ChinaNet Hainan Province Network|ChinaNet Neimeng Province Network|Tianjin Telecom Corporation|China Telecom Group Corporation Qingdao Branch|CHINANET Shangxi Province Network|ChinaNet Xizang (Tibet) Province Network|CHINANET Network|ChinaNet Xizang Province Network|China Telecom|CHINANET Xingjiang Province Network|China Telecom Group ShanTou Branch|CHINANET Shandong Extend|ChinaNet CDMA Network",
+  "exclude_provinces": "香港,澳门,台湾",
+  "manual_add": "",
+  "manual_remove": "",
+  "remark": "电信：中文名 + IP 库里的 44 种英文/别名写法"
+}

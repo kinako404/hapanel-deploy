@@ -13,6 +13,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kinako404/hapanel-deploy/mai
 系统没有 curl 时先运行 `apt-get update && apt-get install -y curl`。
 
 按提示填写（直接回车使用默认值）。完成后会输出面板地址、用户名和密码。
+安装时会默认下载 IP 库（约 87 MB），并建好四个预设网段集合（移动、联通、电信、海外），见下文「IP 库」「预设网段集合」。
 
 下一步：用浏览器打开面板 → 节点 → 添加节点 → 复制该节点的安装命令，到节点服务器上以 root 运行。
 节点安装命令里的面板地址取自浏览器地址栏，请用节点能访问到的公网 IP 或域名打开面板后再复制。
@@ -27,7 +28,9 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kinako404/hapanel-deploy/mai
 | `-P, --password` | `HAPANEL_PASSWORD` | 随机 16 位 | 登录密码 |
 | `-t, --token` | `HAPANEL_TOKEN` | 随机 32 位 | 节点通信令牌 `comm_token` |
 | `-v, --version` | `HAPANEL_VERSION` | 最新 | 指定版本，如 `v1.1.7` |
-| `--ipdb` | `HAPANEL_IPDB` | 无 | IP 库 xdb 的路径或 URL，见下文 |
+| `--ipdb` | `HAPANEL_IPDB` | 安装时 `default` | IP 库 xdb 的路径或 URL（可为 .gz），`default` = 本项目提供的 IP 库，见下文 |
+| `--no-ipdb` | `HAPANEL_IPDB=none` | | 安装时不下载 IP 库 |
+| `--no-presets` | `HAPANEL_PRESETS=0` | | 安装时不建预设网段集合 |
 | `--package` | `HAPANEL_PACKAGE` | 无 | 使用本地发布包（离线安装） |
 | `-y, --yes` | `HAPANEL_YES=1` | | 不询问，直接使用参数 / 默认值 |
 
@@ -67,7 +70,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kinako404/hapanel-deploy/mai
 ├── config.yaml        配置（含密码和令牌，权限 600）
 ├── data.sql           SQLite 数据库
 ├── .jwt_secret        登录令牌签名密钥（自动生成）
-├── data/              IP 库（可选）
+├── data/              IP 库
 ├── server/hapanel-server
 ├── web/build/         前端，以及节点安装脚本 /install.sh
 ├── bin/bifrost        节点程序，由 /download/bifrost 提供
@@ -124,20 +127,50 @@ systemctl start hapanel-server
 
 ## IP 库
 
-「网段集合」可以按 国家 + 运营商 从 ip2region 的 IPv4 xdb 中提取网段。IP 库不随本项目分发，**默认不安装**，没有 IP 库时面板正常运行，网段集合只使用手填的网段（生成时会提示 IP 库不存在）。
+「网段集合」可以按 国家 + 运营商 从 ip2region 的 IPv4 xdb 中提取网段。
+
+本项目在 Release [`ipdb`](https://github.com/kinako404/hapanel-deploy/releases/tag/ipdb) 中提供一份 ip2region **标准版** IPv4 IP 库（`base_standard_v4.xdb.gz`，解压后约 272 MB，附 `.sha256`）。**全新安装时默认下载并安装**，校验 sha256 后解压到 `<安装目录>/data/base_standard_v4.xdb`；下载失败只给出警告，面板照常安装（网段集合只能使用手填网段）。不需要时加 `--no-ipdb`。
+
+`update` 默认不动 IP 库。已安装的面板补装或换成本项目的 IP 库：
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/kinako404/hapanel-deploy/main/install.sh) update --ipdb default
+```
+
+使用自己的 IP 库：
 
 面板只支持 ip2region **标准版**格式的 xdb（每条记录 6 个字段：`国家|省份|城市|区县|运营商|ISO`）。
 github.com/lionsoul2014/ip2region 中免费的 `ip2region_v4.xdb` 是 5 个字段（`国家|省份|城市|运营商|ISO`），**不兼容**，用它生成会报错（`--ipdb` 检测到非 6 字段时会给出警告）。
 
-已有标准版 xdb 时：
-
 ```bash
 # 安装时
-... install.sh --ipdb /path/to/base_standard_v4.xdb      # 也可以是 https:// URL
+... install.sh --ipdb /path/to/base_standard_v4.xdb      # 也可以是 https:// URL 或 .gz
 # 已安装后
 ... install.sh update --ipdb /path/to/base_standard_v4.xdb
 # 或直接复制到 /opt/hapanel/data/base_standard_v4.xdb（面板会自动重新加载）
 ```
+
+## 预设网段集合
+
+全新安装时脚本会登录面板，建好四个网段集合，可以直接在分流规则里选用：
+
+| 名称 | 内容 |
+|---|---|
+| 移动 | 中国大陆移动（按 IP 库提取，不含港澳台） |
+| 联通 | 中国大陆联通（含 IP 库里的各种英文/别名写法） |
+| 电信 | 中国大陆电信（含 IP 库里的各种英文/别名写法） |
+| 海外 | 全部公网 IPv4 减去中国大陆，港澳台算海外 |
+
+- 移动、联通、电信按 IP 库提取，更换 IP 库后面板会自动重新生成；没有 IP 库时它们是空集合。
+- 「海外」是手填网段：`0.0.0.0/0` 减去约 1 万条中国大陆网段（从本项目的 IP 库导出），更换 IP 库后不会自动更新。
+- 中国大陆的其他运营商（教育网、广电等）不在这四个集合里。
+- 不需要时加 `--no-presets`。已安装的面板补建（已有同名集合的跳过）：
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/kinako404/hapanel-deploy/main/install.sh) presets
+```
+
+预设的定义在仓库的 `presets/` 目录，是面板「新建网段集合」接口的请求内容。
 
 ## 发布包
 

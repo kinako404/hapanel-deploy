@@ -9,7 +9,11 @@ SERVICE=hapanel-server
 UNIT_FILE=/etc/systemd/system/$SERVICE.service
 DEFAULT_DIR=/opt/hapanel
 IPDB_REL=data/base_standard_v4.xdb
-SELF_CMD="bash <(curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh)"
+IPDB_DEFAULT_URL=https://github.com/$REPO/releases/download/ipdb/base_standard_v4.xdb.gz
+RAW_BASE=https://raw.githubusercontent.com/$REPO/main
+PRESET_FILES=(01-mobile.json 02-unicom.json 03-telecom.json 04-overseas.json)
+SELF_CMD="bash <(curl -fsSL $RAW_BASE/install.sh)"
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)
 
 ACTION=install
 DIR=${HAPANEL_DIR:-}
@@ -21,6 +25,7 @@ WANT_VERSION=${HAPANEL_VERSION:-}
 IPDB=${HAPANEL_IPDB:-}
 PACKAGE=${HAPANEL_PACKAGE:-}
 ASSUME_YES=${HAPANEL_YES:-0}
+PRESETS=${HAPANEL_PRESETS:-1}
 PURGE=0
 
 if [[ -t 1 ]]; then
@@ -38,6 +43,7 @@ usage() {
   bash install.sh [install] [选项]     安装面板
   bash install.sh update [选项]        更新到最新（或指定）版本，保留配置与数据
   bash install.sh uninstall [--purge]  卸载（默认保留数据，--purge 全部删除）
+  bash install.sh presets              给已安装的面板补建预设网段集合（移动、联通、电信、海外）
 
 选项:
   -d, --dir DIR          安装目录（默认 $DEFAULT_DIR）
@@ -46,14 +52,18 @@ usage() {
   -P, --password PASS    登录密码（默认随机生成）
   -t, --token TOKEN      节点通信令牌 comm_token（默认随机生成）
   -v, --version VER      版本，如 v1.1.7（默认最新）
-      --ipdb PATH|URL    IP 库 xdb（ip2region 标准版 6 字段格式，可选）
+      --ipdb PATH|URL    IP 库 xdb（ip2region 标准版 6 字段格式，可为 .gz）；
+                         default = 本项目提供的 IP 库（安装时默认使用）
+      --no-ipdb          安装时不下载 IP 库
+      --no-presets       安装时不建预设网段集合
       --package PATH     使用本地发布包（离线安装）
   -y, --yes              不询问，全部使用参数或默认值
       --purge            卸载时同时删除配置和数据
   -h, --help             显示帮助
 
 环境变量: HAPANEL_DIR HAPANEL_PORT HAPANEL_USER HAPANEL_PASSWORD HAPANEL_TOKEN
-          HAPANEL_VERSION HAPANEL_IPDB HAPANEL_PACKAGE HAPANEL_YES=1
+          HAPANEL_VERSION HAPANEL_IPDB（none = 不下载）HAPANEL_PACKAGE
+          HAPANEL_PRESETS=0 HAPANEL_YES=1
 EOF
 }
 
@@ -61,7 +71,7 @@ need_arg() { [[ $# -ge 2 && -n "$2" ]] || die "$1 需要一个参数"; }
 
 while [[ $# -gt 0 ]]; do
   case $1 in
-    install|update|uninstall) ACTION=$1; shift ;;
+    install|update|uninstall|presets) ACTION=$1; shift ;;
     -d|--dir)      need_arg "$@"; DIR=$2; shift 2 ;;
     -p|--port)     need_arg "$@"; PORT=$2; shift 2 ;;
     -u|--user)     need_arg "$@"; ADMIN_USER=$2; shift 2 ;;
@@ -69,6 +79,8 @@ while [[ $# -gt 0 ]]; do
     -t|--token)    need_arg "$@"; COMM_TOKEN=$2; shift 2 ;;
     -v|--version)  need_arg "$@"; WANT_VERSION=$2; shift 2 ;;
     --ipdb)        need_arg "$@"; IPDB=$2; shift 2 ;;
+    --no-ipdb)     IPDB=none; shift ;;
+    --no-presets)  PRESETS=0; shift ;;
     --package)     need_arg "$@"; PACKAGE=$2; shift 2 ;;
     -y|--yes)      ASSUME_YES=1; shift ;;
     --purge)       PURGE=1; shift ;;
@@ -160,7 +172,12 @@ normalize_dir() {
 }
 
 TMP=''
-cleanup() { [[ -n "$TMP" ]] && rm -rf "$TMP"; return 0; }
+IPDB_WORK=''
+cleanup() {
+  [[ -n "$TMP" ]] && rm -rf "$TMP"
+  [[ -n "$IPDB_WORK" ]] && rm -rf "$IPDB_WORK"
+  return 0
+}
 trap cleanup EXIT
 
 # 下载并校验发布包，解压到 $TMP/pkg
@@ -213,21 +230,49 @@ place_files() {
   install -m 644 "$TMP/pkg/VERSION" "$DIR/VERSION"
 }
 
+ipdb_fail() { # 默认 IP 库失败只警告（面板没有 IP 库也能用），用户指定的 IP 库失败则退出
+  if [[ $IPDB == default ]]; then
+    warn "$1；跳过 IP 库，之后可运行: $SELF_CMD update --ipdb default"
+    return 0
+  fi
+  die "$1"
+}
+
+# 安装 IP 库：IPDB 为空或 none 时跳过；default 为本项目 Release 中的 IP 库（带 sha256 校验）；.gz 自动解压
 install_ipdb() {
-  [[ -n "$IPDB" ]] || return 0
-  local dst=$DIR/$IPDB_REL
+  [[ -n "$IPDB" && $IPDB != none ]] || return 0
+  local dst=$DIR/$IPDB_REL src=$IPDB name
+  [[ $IPDB == default ]] && src=$IPDB_DEFAULT_URL
   mkdir -p "$(dirname "$dst")"
-  if [[ $IPDB =~ ^https?:// ]]; then
-    info "下载 IP 库 $IPDB"
-    curl -fL --retry 3 -sS -o "$dst.new" "$IPDB" || die "IP 库下载失败"
+  # 放在安装目录里解压：/tmp 可能是容量很小的内存盘
+  IPDB_WORK=$(mktemp -d "$(dirname "$dst")/.ipdb.XXXXXX")
+  name=$(basename "${src%%\?*}")
+  [[ -n $name ]] || name=ipdb.xdb
+  if [[ $src =~ ^https?:// ]]; then
+    info "下载 IP 库 $src"
+    curl -fL --retry 3 --connect-timeout 15 -sS -o "$IPDB_WORK/$name" "$src" || { ipdb_fail "IP 库下载失败"; return 0; }
+    if [[ $IPDB == default ]]; then
+      curl -fL --retry 3 --connect-timeout 15 -sS -o "$IPDB_WORK/$name.sha256" "$src.sha256" || { ipdb_fail "IP 库校验文件下载失败"; return 0; }
+      (cd "$IPDB_WORK" && sha256sum -c --status "$name.sha256") || { ipdb_fail "IP 库 sha256 校验失败"; return 0; }
+    fi
   else
-    [[ -f "$IPDB" ]] || die "IP 库不存在: $IPDB"
-    cp "$IPDB" "$dst.new"
+    [[ -f "$src" ]] || die "IP 库不存在: $src"
+    cp "$src" "$IPDB_WORK/$name"
+  fi
+  if [[ $name == *.gz ]]; then
+    gzip -dc "$IPDB_WORK/$name" > "$IPDB_WORK/ipdb.xdb" || { ipdb_fail "IP 库解压失败"; return 0; }
+  else
+    mv "$IPDB_WORK/$name" "$IPDB_WORK/ipdb.xdb"
   fi
   local fields
-  fields=$(xdb_fields "$dst.new")
-  [[ $fields == 0 ]] && { rm -f "$dst.new"; die "$IPDB 不是有效的 ip2region xdb 文件"; }
-  mv -f "$dst.new" "$dst"
+  fields=$(xdb_fields "$IPDB_WORK/ipdb.xdb")
+  if [[ $fields == 0 ]]; then
+    ipdb_fail "$IPDB 不是有效的 ip2region xdb 文件"
+    return 0
+  fi
+  mv -f "$IPDB_WORK/ipdb.xdb" "$dst"
+  rm -rf "$IPDB_WORK"
+  IPDB_WORK=''
   info "IP 库已放到 $dst"
   if [[ $fields != 6 ]]; then
     warn "该 IP 库每条记录 $fields 个字段，面板需要 ip2region 标准版的 6 字段格式，按运营商提取网段会失败（见 README「IP 库」）"
@@ -293,6 +338,92 @@ EOF
 
 config_port() { sed -n 's/^listen_port:[[:space:]]*\([0-9]*\).*/\1/p' "$DIR/config.yaml" | head -n1; }
 
+# yaml_get KEY：读取 config.yaml 顶层的标量值（单引号、双引号或不加引号）
+yaml_get() {
+  local line v
+  line=$(grep -m1 "^$1:" "$DIR/config.yaml") || return 1
+  v=${line#*:}
+  v=${v#"${v%%[![:space:]]*}"}
+  case $v in
+    \'*) v=${v#\'}; v=${v%\'*}; v=${v//\'\'/\'} ;;
+    \"*) v=${v#\"}; v=${v%\"*} ;;
+    *) v=${v%%[[:space:]]#*}; v=${v%"${v##*[![:space:]]}"} ;;
+  esac
+  printf '%s' "$v"
+}
+
+json_str() {
+  local s=${1//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\t'/\\t}
+  printf '"%s"' "$s"
+}
+
+# 取预设文件：脚本旁有 presets/ 时用本地的，否则从仓库下载
+preset_file() {
+  local f=$1 out=$2
+  if [[ -n $SCRIPT_DIR && -f $SCRIPT_DIR/presets/$f ]]; then
+    cp "$SCRIPT_DIR/presets/$f" "$out"
+  else
+    curl -fL --retry 3 --connect-timeout 15 -sS -o "$out" "$RAW_BASE/presets/$f"
+  fi
+}
+
+# 登录面板并建预设网段集合（移动、联通、电信、海外）；已有同名集合的跳过。失败只警告，不影响安装结果。
+create_presets() {
+  local port user pass api token resp code body f work name created=0 skipped=0 failed=0
+  port=$(config_port)
+  user=$(yaml_get username) || true
+  pass=$(yaml_get password) || true
+  [[ -n $port && -n $user && -n $pass ]] || { warn "读不到 $DIR/config.yaml 中的端口、用户名或密码，跳过预设网段集合"; return 0; }
+  api=http://127.0.0.1:$port/api
+  if ! wait_http "$port"; then
+    warn "面板没有响应，跳过预设网段集合"
+    return 0
+  fi
+  resp=$(curl -sS --max-time 15 -H 'Content-Type: application/json' \
+    --data-binary "{\"username\":$(json_str "$user"),\"password\":$(json_str "$pass")}" "$api/login" 2>/dev/null || true)
+  token=$(printf '%s' "$resp" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+  [[ -n $token ]] || { warn "登录面板失败，跳过预设网段集合: ${resp:-无响应}"; return 0; }
+  work=$(mktemp -d)
+  info "建立预设网段集合（按 IP 库提取网段，需要几秒到几十秒）"
+  for f in "${PRESET_FILES[@]}"; do
+    if ! preset_file "$f" "$work/$f"; then
+      warn "下载预设 $f 失败"; failed=$((failed + 1)); continue
+    fi
+    name=$(sed -n 's/^  "name": "\([^"]*\)".*/\1/p' "$work/$f" | head -n1)
+    code=$(curl -sS --max-time 300 -o "$work/resp" -w '%{http_code}' -H 'Content-Type: application/json' \
+      -H "Authorization: Bearer $token" --data-binary "@$work/$f" "$api/netsets" 2>/dev/null || true)
+    body=$(cat "$work/resp" 2>/dev/null || true)
+    case $code in
+      200)
+        created=$((created + 1))
+        if [[ $body == *'"warning":"'* ]]; then
+          warn "网段集合「$name」: $(printf '%s' "$body" | sed -n 's/.*"warning":"\([^"]*\)".*/\1/p')"
+        else
+          echo "  网段集合「$name」: $(printf '%s' "$body" | sed -n 's/.*"range_count":\([0-9]*\).*/\1/p') 段"
+        fi
+        ;;
+      409) skipped=$((skipped + 1)); echo "  网段集合「$name」已存在，跳过" ;;
+      *) failed=$((failed + 1)); warn "网段集合「$name」建立失败（HTTP ${code:-无}）: $body" ;;
+    esac
+  done
+  rm -rf "$work"
+  info "预设网段集合：新建 $created，已存在 $skipped，失败 $failed"
+}
+
+do_presets() {
+  check_system
+  detect_dir
+  normalize_dir
+  [[ -f $DIR/config.yaml ]] || die "$DIR 下没有找到已安装的面板（缺少 config.yaml）"
+  systemctl is-active --quiet "$SERVICE" || die "面板服务没有运行: systemctl start $SERVICE"
+  if [[ ! -f $DIR/$IPDB_REL ]]; then
+    warn "没有找到 $DIR/$IPDB_REL：移动、联通、电信会是空集合。先运行: $SELF_CMD update --ipdb default"
+  fi
+  create_presets
+}
+
 wait_http() {
   for _ in $(seq 1 30); do
     if curl -fs -o /dev/null --max-time 3 "http://127.0.0.1:$1/"; then
@@ -342,6 +473,7 @@ do_install() {
   (( ${#ADMIN_PASS} >= 8 )) || warn "密码少于 8 位，建议使用更长的密码"
   [[ -n "$COMM_TOKEN" ]] || COMM_TOKEN=$(rand_str 32)
   [[ $COMM_TOKEN =~ ^[A-Za-z0-9_-]{16,}$ ]] || die "comm_token 至少 16 位，只能包含字母、数字、_ 或 -"
+  [[ -n "$IPDB" ]] || IPDB=default
 
   install_deps
   fetch_package
@@ -355,6 +487,9 @@ do_install() {
   if ! wait_http "$PORT"; then
     journalctl -u "$SERVICE" -n 30 --no-pager >&2 || true
     die "面板未能在 30 秒内响应，请查看: journalctl -u $SERVICE"
+  fi
+  if [[ $PRESETS == 1 ]]; then
+    create_presets
   fi
 
   local url
@@ -476,4 +611,5 @@ case $ACTION in
   install) do_install ;;
   update) do_update ;;
   uninstall) do_uninstall ;;
+  presets) do_presets ;;
 esac

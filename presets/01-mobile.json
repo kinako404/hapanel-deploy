@@ -1,0 +1,9 @@
+{
+  "name": "移动",
+  "country": "中国",
+  "isp": "移动|China Mobile Communications Corporation|China Mobile Communications Corporation - Ningxia Company",
+  "exclude_provinces": "香港,澳门,台湾",
+  "manual_add": "",
+  "manual_remove": "",
+  "remark": "移动：中文名 + IP 库里的 2 种英文/别名写法"
+}
