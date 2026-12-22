@@ -1,8 +1,8 @@
 # HAPanel 一键部署
 
-HAPanel 控制面板（SQLite 版）的安装脚本与预编译发布包。节点端 bifrost 由面板提供，无需单独下载。
+HAPanel 控制面板（SQLite 版）的安装脚本与预编译发布包。节点端 bifrost 由面板提供，无需单独下载；节点安装脚本按节点的 CPU 架构自动选择 amd64 或 arm64 版（v1.2.20 起）。
 
-要求：Debian / Ubuntu，x86_64，systemd，root。
+要求：面板服务器 Debian / Ubuntu，x86_64，systemd，root。节点服务器 Debian / Ubuntu，x86_64 或 arm64（aarch64）。
 
 ## 安装
 
@@ -73,7 +73,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kinako404/hapanel-deploy/mai
 ├── data/              IP 库
 ├── server/hapanel-server
 ├── web/build/         前端，以及节点安装脚本 /install.sh
-├── bin/bifrost        节点程序，由 /download/bifrost 提供
+├── bin/bifrost        节点程序（amd64），由 /download/bifrost 提供
+├── bin/bifrost-arm64  节点程序（arm64），由 /download/bifrost?arch=arm64 提供
 └── backup/            更新时的备份
 ```
 
@@ -174,4 +175,4 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kinako404/hapanel-deploy/mai
 
 ## 发布包
 
-Release 中的 `hapanel-panel-linux-amd64.tar.gz` 包含 `VERSION`、`server/hapanel-server`、`web/build/`、`bin/bifrost`，附带 `.sha256`，安装脚本下载后会校验。
+Release 中的 `hapanel-panel-linux-amd64.tar.gz` 包含 `VERSION`、`server/hapanel-server`、`web/build/`、`bin/bifrost`、`bin/bifrost-arm64`（v1.2.20 起），附带 `.sha256`，安装脚本下载后会校验。

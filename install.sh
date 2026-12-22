@@ -223,6 +223,13 @@ place_files() {
   mv -f "$DIR/server/hapanel-server.new" "$DIR/server/hapanel-server"
   install -m 755 "$TMP/pkg/bin/bifrost" "$DIR/bin/bifrost.new"
   mv -f "$DIR/bin/bifrost.new" "$DIR/bin/bifrost"
+  # arm64 节点用的 bifrost（v1.2.20 起的发布包才有）；包里没有时删掉旧的，免得与 amd64 版版本不一致
+  if [[ -f "$TMP/pkg/bin/bifrost-arm64" ]]; then
+    install -m 755 "$TMP/pkg/bin/bifrost-arm64" "$DIR/bin/bifrost-arm64.new"
+    mv -f "$DIR/bin/bifrost-arm64.new" "$DIR/bin/bifrost-arm64"
+  else
+    rm -f "$DIR/bin/bifrost-arm64"
+  fi
   rm -rf "$DIR/web/build.new"
   cp -a "$TMP/pkg/web/build" "$DIR/web/build.new"
   rm -rf "$DIR/web/build"
@@ -535,6 +542,7 @@ do_update() {
   copy_if "$DIR/server/hapanel-server" "$backup/server/"
   copy_if "$DIR/web/build" "$backup/web/"
   copy_if "$DIR/bin/bifrost" "$backup/bin/"
+  copy_if "$DIR/bin/bifrost-arm64" "$backup/bin/"
   for f in VERSION config.yaml data.sql data.sql-wal data.sql-shm .jwt_secret; do
     copy_if "$DIR/$f" "$backup/"
   done
@@ -556,6 +564,8 @@ do_update() {
     systemctl stop "$SERVICE" 2>/dev/null || true
     cp -a "$backup/server/hapanel-server" "$DIR/server/"
     copy_if "$backup/bin/bifrost" "$DIR/bin/"
+    rm -f "$DIR/bin/bifrost-arm64"
+    copy_if "$backup/bin/bifrost-arm64" "$DIR/bin/"
     if [[ -d $backup/web/build ]]; then
       rm -rf "$DIR/web/build"
       cp -a "$backup/web/build" "$DIR/web/"
